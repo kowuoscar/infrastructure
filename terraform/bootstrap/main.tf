@@ -115,7 +115,7 @@ resource "minio_s3_bucket_policy" "snapshot-policy" {
     "Version" : "2012-10-17",
     "Statement" : [
       {
-        "Sid" : "SnapshotWriteOnly",
+        "Sid" : "AllowWriteOnlyUploadWithBucketOwnerControl",
         "Effect" : "Allow",
         "Principal" : {
           "AWS" : "arn:aws:iam:::user/p${var.hcloud-credentials-project}:${var.s3-snapshot-wo-access-key}"
@@ -123,10 +123,58 @@ resource "minio_s3_bucket_policy" "snapshot-policy" {
         "Action" : [
           "s3:PutObject"
         ],
+        "Resource" : "arn:aws:s3:::klabs-snapshot-bucket/*",
+        "Condition" : {
+          "StringEquals" : {
+            "s3:x-amz-acl" : "bucket-owner-full-control"
+          }
+        }
+      },
+      {
+        # Explicit list on purpose: Hetzner ignores NotAction (tested 4 Dec 2026, PRD-33).
+        "Sid" : "DenyReadDeleteAclAndLockToWriteOnly",
+        "Effect" : "Deny",
+        "Principal" : {
+          "AWS" : "arn:aws:iam:::user/p${var.hcloud-credentials-project}:${var.s3-snapshot-wo-access-key}"
+        },
+        "Action" : [
+          "s3:GetObject",
+          "s3:GetObjectVersion",
+          "s3:GetObjectAcl",
+          "s3:GetObjectVersionAcl",
+          "s3:GetObjectRetention",
+          "s3:GetObjectLegalHold",
+          "s3:DeleteObject",
+          "s3:DeleteObjectVersion",
+          "s3:ListBucket",
+          "s3:ListBucketVersions",
+          "s3:GetBucketAcl",
+          "s3:PutBucketAcl",
+          "s3:PutObjectAcl",
+          "s3:PutObjectVersionAcl",
+          "s3:PutObjectLegalHold",
+          "s3:PutObjectRetention"
+        ],
         "Resource" : [
           "arn:aws:s3:::klabs-snapshot-bucket",
           "arn:aws:s3:::klabs-snapshot-bucket/*"
         ]
+      },
+      {
+        "Sid" : "DenyPutObjectWithOtherAclToWriteOnly",
+        "Effect" : "Deny",
+        "Principal" : {
+          "AWS" : "arn:aws:iam:::user/p${var.hcloud-credentials-project}:${var.s3-snapshot-wo-access-key}"
+        },
+        "Action" : [
+          "s3:PutObject"
+        ],
+        "Resource" : "arn:aws:s3:::klabs-snapshot-bucket/*",
+        "Condition" : {
+          "StringNotEquals" : {
+            "s3:x-amz-acl" : "bucket-owner-full-control"
+          }
+        }
       },
       {
         "Sid" : "SnapshotReadOnly",
@@ -136,7 +184,10 @@ resource "minio_s3_bucket_policy" "snapshot-policy" {
         },
         "Action" : [
           "s3:GetObject",
-          "s3:GetObjectVersion"
+          "s3:GetObjectVersion",
+          "s3:ListBucket",
+          "s3:GetBucketObjectLockConfiguration",
+          "s3:GetLifecycleConfiguration"
         ],
         "Resource" : [
           "arn:aws:s3:::klabs-snapshot-bucket",

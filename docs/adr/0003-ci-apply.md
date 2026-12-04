@@ -29,6 +29,7 @@ since Hetzner object storage doesn't support state write lock (0001-terraform-st
 - This requires setting up a read-write token permission for Hetzner object storage. 
 - This also requires a read-write token permission for Cloudflare for DNS related changes.
 - Read-only permission for local setup to prevent apply mistakes
+- `terraform/bootstrap` is never applied by the CI. Bootstrap defines the bucket policy that grants the CI key its rights: if the CI applied bootstrap, it would manage its own permissions.
 
 - Verified [2026-10-11] - Hetzner read-only permission is configurable and works as expected.
 It is done by defining a second project that holds the credentials and adding a policy on the bucket
