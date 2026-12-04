@@ -1,7 +1,7 @@
 terraform {
   required_providers {
     minio = {
-      source = "aminueza/minio"
+      source  = "aminueza/minio"
       version = "3.44.0"
     }
   }
@@ -17,7 +17,7 @@ terraform {
     skip_region_validation      = true
     skip_credentials_validation = true
     skip_requesting_account_id  = true
-    use_path_style = true 
+    use_path_style              = true
   }
 }
 

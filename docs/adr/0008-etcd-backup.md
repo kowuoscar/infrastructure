@@ -48,6 +48,10 @@ included (ADR 0007). M3 requires a backup and a proven restore.
 - The CI read key reads every snapshot, so every secret they contain. A restore goes through a
   shared runner, and the Actions logs are public.
 - The server holds an S3 key on its disk.
+- A leaked server key can upload objects that carry their own legal hold or a longer retention, so
+  they outlive the 30 days. It cannot read or extend the existing snapshots, so the cost is storage,
+  not a leak. Hetzner's bucket policy cannot refuse it: conditions on the Object Lock headers block
+  every upload (tested 4 Dec 2026, PRD-33).
 
 ## Alternatives considered
 
