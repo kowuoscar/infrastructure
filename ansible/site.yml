@@ -376,6 +376,7 @@
     # Weekly, Sunday 03:00 UTC (RPO of 7 days, ADR 0008).
     etcd_backup_on_calendar: "Sun *-*-* 03:00:00 UTC"
 
+  # Everything below is used by root only: no access for group or others.
   tasks:
     - name: play fails when the etcd backup S3 key is not set
       ansible.builtin.fail:
@@ -388,7 +389,7 @@
       ansible.builtin.file:
         path: "/opt/{{ etcd_release }}"
         state: directory
-        mode: "0755"
+        mode: "0700"
 
     # Kept out of /tmp: a reboot empties it, and the next run would download it again (changed).
     - name: etcd tar exists
@@ -396,7 +397,7 @@
         url: "https://github.com/etcd-io/etcd/releases/download/v{{ etcd_version }}/{{ etcd_release }}.tar.gz"
         dest: "/opt/{{ etcd_release }}.tar.gz"
         checksum: "sha256:https://github.com/etcd-io/etcd/releases/download/v{{ etcd_version }}/SHA256SUMS"
-        mode: "0644"
+        mode: "0600"
 
     - name: etcdctl is untar
       ansible.builtin.unarchive:
@@ -442,7 +443,7 @@
         dest: /usr/local/bin/etcd-backup.sh
         owner: root
         group: root
-        mode: "0755"
+        mode: "0700"
 
     # No [Install] section: the unit is static, only the timer starts it.
     - name: etcd backup service is present
@@ -462,7 +463,7 @@
           PrivateTmp=true
         owner: root
         group: root
-        mode: "0644"
+        mode: "0600"
       notify: Reload systemd
 
     - name: etcd backup timer is present
@@ -480,7 +481,7 @@
           WantedBy=timers.target
         owner: root
         group: root
-        mode: "0644"
+        mode: "0600"
       notify: Reload systemd
 
     - name: pending handlers run now
