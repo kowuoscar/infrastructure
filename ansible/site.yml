@@ -356,6 +356,147 @@
           operator:
             replicas: 1
 
+# ADR 0008: weekly etcd snapshot, uploaded with a PutObject-only key to an Object Lock bucket.
+- name: etcd backup timer setup
+  hosts: role_control_plane
+  become: true
+  tags: etcd-backup
+
+  vars:
+    # Same version as the etcd static pod (/etc/kubernetes/manifests/etcd.yaml).
+    etcd_version: "3.7.0"
+    arch_map:
+      aarch64: arm64
+      x86_64: amd64
+    arch: "{{ arch_map[ansible_facts['architecture']] }}"
+    etcd_release: "etcd-v{{ etcd_version }}-linux-{{ arch }}"
+    etcd_backup_s3_endpoint: https://fsn1.your-objectstorage.com
+    etcd_backup_s3_region: fsn1
+    etcd_backup_s3_bucket: klabs-snapshot-bucket
+    # Weekly, Sunday 03:00 UTC (RPO of 7 days, ADR 0008).
+    etcd_backup_on_calendar: "Sun *-*-* 03:00:00 UTC"
+
+  tasks:
+    - name: play fails when the etcd backup S3 key is not set
+      ansible.builtin.fail:
+        msg: "ETCD_BACKUP_S3_ACCESS_KEY and ETCD_BACKUP_S3_SECRET_KEY must be set"
+      when: >-
+        lookup('env', 'ETCD_BACKUP_S3_ACCESS_KEY') | trim == ""
+        or lookup('env', 'ETCD_BACKUP_S3_SECRET_KEY') | trim == ""
+
+    - name: etcd release directory exists
+      ansible.builtin.file:
+        path: "/opt/{{ etcd_release }}"
+        state: directory
+        mode: "0755"
+
+    # Kept out of /tmp: a reboot empties it, and the next run would download it again (changed).
+    - name: etcd tar exists
+      ansible.builtin.get_url:
+        url: "https://github.com/etcd-io/etcd/releases/download/v{{ etcd_version }}/{{ etcd_release }}.tar.gz"
+        dest: "/opt/{{ etcd_release }}.tar.gz"
+        checksum: "sha256:https://github.com/etcd-io/etcd/releases/download/v{{ etcd_version }}/SHA256SUMS"
+        mode: "0644"
+
+    - name: etcdctl is untar
+      ansible.builtin.unarchive:
+        src: "/opt/{{ etcd_release }}.tar.gz"
+        dest: /opt
+        remote_src: true
+        include:
+          - "{{ etcd_release }}/etcdctl"
+        creates: "/opt/{{ etcd_release }}/etcdctl"
+
+    - name: etcdctl is in the PATH
+      ansible.builtin.file:
+        src: "/opt/{{ etcd_release }}/etcdctl"
+        dest: /usr/local/bin/etcdctl
+        state: link
+
+    - name: etcd backup config directory exists
+      ansible.builtin.file:
+        path: /etc/etcd-backup
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    # The secret key is the only secret on the server: root only (DoD point 5).
+    - name: etcd backup S3 key is present
+      ansible.builtin.copy:
+        dest: /etc/etcd-backup/s3.env
+        content: |
+          S3_ENDPOINT={{ etcd_backup_s3_endpoint }}
+          S3_REGION={{ etcd_backup_s3_region }}
+          S3_BUCKET={{ etcd_backup_s3_bucket }}
+          S3_ACCESS_KEY={{ lookup('env', 'ETCD_BACKUP_S3_ACCESS_KEY') | trim }}
+          S3_SECRET_KEY={{ lookup('env', 'ETCD_BACKUP_S3_SECRET_KEY') | trim }}
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: etcd backup script is present
+      ansible.builtin.copy:
+        src: files/etcd-backup.sh
+        dest: /usr/local/bin/etcd-backup.sh
+        owner: root
+        group: root
+        mode: "0755"
+
+    # No [Install] section: the unit is static, only the timer starts it.
+    - name: etcd backup service is present
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/etcd-backup.service
+        content: |
+          [Unit]
+          Description=etcd snapshot uploaded to {{ etcd_backup_s3_bucket }}
+          Wants=network-online.target
+          After=network-online.target
+
+          [Service]
+          Type=oneshot
+          EnvironmentFile=/etc/etcd-backup/s3.env
+          ExecStart=/usr/local/bin/etcd-backup.sh
+          UMask=0077
+          PrivateTmp=true
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload systemd
+
+    - name: etcd backup timer is present
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/etcd-backup.timer
+        content: |
+          [Unit]
+          Description=Weekly etcd snapshot
+
+          [Timer]
+          OnCalendar={{ etcd_backup_on_calendar }}
+          Persistent=true
+
+          [Install]
+          WantedBy=timers.target
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload systemd
+
+    - name: pending handlers run now
+      ansible.builtin.meta: flush_handlers
+
+    - name: etcd backup timer is enabled and started
+      ansible.builtin.systemd_service:
+        name: etcd-backup.timer
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
 - name: hetzner ccm deployment
   hosts: role_control_plane
   become: true

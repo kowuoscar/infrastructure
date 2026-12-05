@@ -78,6 +78,9 @@ jobs:
         env:
           HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
           HCLOUD_CCM_TOKEN: ${{ secrets.HCLOUD_CCM_TOKEN }}
+          # PutObject-only key of the snapshot bucket, written to klabs-cp-1 (ADR 0008).
+          ETCD_BACKUP_S3_ACCESS_KEY: ${{ secrets.HETZNER_S3_SNAPSHOT_WO_ACCESS_KEY }}
+          ETCD_BACKUP_S3_SECRET_KEY: ${{ secrets.HETZNER_S3_SNAPSHOT_WO_SECRET_KEY }}
         run: ansible-playbook -i inventories/prod/hcloud.yml site.yml --private-key "$RUNNER_TEMP/ci-ssh"
 
       - name: close ci-ssh firewall
